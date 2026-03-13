@@ -1,31 +1,42 @@
 import pandas as pd
-from Bio.PDB import PDBParser, PDBIO
 
-def map_mechanicity_to_pdb():
-    # Load our analysis
-    results = pd.read_csv('results/final_mechanicity_analysis.csv')
-    mechanicity_map = dict(zip(results.res_no, results.mechanicity_score))
+def generate_pymol_script():
+    # Load the "Winner" data (Slicer Entropy + Averaged Structure)
+    try:
+        df_struct = pd.read_csv('results/structural_dynamics.csv')
+        df_evol = pd.read_csv('results/evolutionary_entropy.csv')
+    except FileNotFoundError:
+        print("❌ Error: Run analyze_structure.py and analyze_evolution.py first!")
+        return
 
-    # Load the original PDB
-    parser = PDBParser(QUIET=True)
-    structure = parser.get_structure('1HHP', 'data/pdb/1hhp.pdb')
+    # Merge data
+    df = pd.merge(df_struct, df_evol, on='res_no')
+    
+    # Calculate Mechanicity: High B-factor (Structure) * Low Entropy (Evolution)
+    # We use (1 - normalized_entropy) to highlight conserved areas
+    df['mechanicity'] = df['b_factor'] * (1 - df['normalized_entropy'])
 
-    # Replace B-factor with our Mechanicity Score
-    for model in structure:
-        for chain in model:
-            if chain.id == 'A': # Focus on the monomer we analyzed
-                for residue in chain:
-                    res_id = residue.get_id()[1]
-                    score = mechanicity_map.get(res_id, 0)
-                    for atom in residue:
-                        atom.set_bfactor(score)
-
-    # Save the new PDB
-    io = PDBIO()
-    io.set_structure(structure)
-    output_path = 'results/1hhp_mechanicity_mapped.pdb'
-    io.save(output_path)
-    print(f"✅ 3D Mapping complete! Open {output_path} in PyMOL and color by B-factor.")
+    with open('color_dimer.pml', 'w') as f:
+        f.write("load data/pdb/1idb.pdb\n")
+        f.write("hide all\n")
+        f.write("show cartoon\n")
+        f.write("util.cbc\n") # Color by chain initially
+        
+        # Apply mechanicity to BOTH chains symmetrically
+        for _, row in df.iterrows():
+            res_no = int(row['res_no'])
+            score = row['mechanicity']
+            
+            # Scale score for B-factor column (0-100 range for PyMOL)
+            # Assuming mechanicity ranges from 0 to ~50
+            scaled_val = min(score * 2, 100)
+            
+            # Map to both Chain A and Chain B
+            f.write(f"alter (chain A+B and resi {res_no}), b={scaled_val}\n")
+        
+        f.write("spectrum b, blue_white_red, minimum=0, maximum=100\n")
+        f.write("set cartoon_transparency, 0.2\n")
+        print("✅ PyMOL script 'scripts/color_dimer.pml' generated.")
 
 if __name__ == "__main__":
-    map_mechanicity_to_pdb()
+    generate_pymol_script()

@@ -20,4 +20,4 @@ def download_pdb_structure(pdb_id, save_path='data/pdb'):
         print(f"❌ Error: Download failed.")
 
 if __name__ == "__main__":
-    download_pdb_structure('1HHP')
+    download_pdb_structure('1IDB')
